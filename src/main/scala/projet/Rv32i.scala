@@ -42,8 +42,8 @@ class Rv32i(sim: Boolean = true) extends Module {
  regs.io.rs1_addr :=rs1
  regs.io.rs2_addr :=rs2
  regs.io.rd_addr :=rw
- regs.io.rd_data :=0.U
- regs.io.we :=false.B
+ regs.io.rd_data :=immU
+ regs.io.we :=est_lui
 
  io.x31 :=regs.io.x31
 
@@ -56,7 +56,7 @@ if(sim){
 
 
  
- regs.io.rd_data :=immU
+ 
 
  
  
