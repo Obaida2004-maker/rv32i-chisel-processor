@@ -1,6 +1,7 @@
-package tp6
+package projet
 
 import chisel3._
+
 
 class RFFF extends Module {
  val io = IO(new Bundle {
@@ -9,7 +10,7 @@ class RFFF extends Module {
  val rd_addr = Input(UInt(5.W))
  val rd_data = Input(UInt(32.W))
  val we = Input(Bool())
-
+ val x31 = Output(UInt(32.W))
  val rs1_data = Output(UInt(32.W))
  val rs2_data = Output(UInt(32.W))
  })
@@ -24,4 +25,5 @@ class RFFF extends Module {
  when(io.we && io.rd_addr =/= 0.U) {
  regs(io.rd_addr) := io.rd_data
  }
+ io.x31 :=regs(31)
 }
