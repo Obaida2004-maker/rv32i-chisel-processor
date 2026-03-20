@@ -36,19 +36,34 @@ class Rv32i(sim: Boolean = true) extends Module {
 
  val immU=Cat(inst(31,12),0.U(12.W))
 
- val est_lui = opcode === 55.U
+ val est_lui = opcode === "b0110111".U
+
+ val est_auipc = opcode=== "b0010111".U
+
+ val reg_pc=RegNext(pc)
+
+ val additon = immU + reg_pc
+
+// Mux à plusieurs entrées
+val result = MuxCase(0.U, Seq(
+  (est_lui, immU),
+  (est_auipc, additon)
+  
+))
+
+
 
  val regs = Module(new RFFF)
  regs.io.rs1_addr :=rs1
  regs.io.rs2_addr :=rs2
  regs.io.rd_addr :=rw
- regs.io.rd_data :=immU
- regs.io.we :=est_lui
+ regs.io.rd_data :=result
+ regs.io.we :=est_lui || est_auipc
 
  io.x31 :=regs.io.x31
 
 if(sim){
-    io.valid_x31.get :=(est_lui && (rw===31.U))
+    io.valid_x31.get :=((est_lui || est_auipc) && (rw===31.U))
  }
 
  val rs1_data = regs.io.rs1_data
@@ -70,6 +85,9 @@ if(sim){
  dontTouch(rw)
  dontTouch(est_lui)
  dontTouch(opcode)
+ dontTouch(result)
+ dontTouch(est_auipc)
+ dontTouch(additon)
  
  
 
