@@ -20,6 +20,7 @@ class Rv32i(sim: Boolean = true) extends Module {
  io.ibus.wdata := 0.U
 
  val inst= RegNext(io.ibus.rdata)
+ val pc_reg=RegNext(pc)
 
  io.dbus.en := false.B
  io.dbus.addr := 0.U
@@ -38,46 +39,33 @@ class Rv32i(sim: Boolean = true) extends Module {
 
  val immI=Cat(Fill(20, inst(31)),inst(31,20))
 
- 
- 
-
  val est_lui = opcode === "b0110111".U
 
  val est_auipc = opcode=== "b0010111".U
 
  val est_addi = opcode=== "b0010011".U
 
-
-
-
  val regs = Module(new RFFF)
  regs.io.rs1_addr :=rs1
  regs.io.rs2_addr :=rs2
  regs.io.rd_addr :=rw
- regs.io.rd_data :=result
-
 
  val rs1_data = regs.io.rs1_data
  val rs2_data = regs.io.rs2_data
-
-val pc_reg=RegNext(pc)
-
-
 
  val res_lui   = immU
  val res_auipc = pc_reg + immU
  val res_addi  = rs1_data + immI
 
 
-
-
 // Mux à plusieurs entrées
 val result = MuxCase(0.U, Seq(
-  (est_lui, res_lui),
-  (est_auipc, res_auipc),
-  (est_addi, res_addi)
+  (est_lui , res_lui),
+  (est_auipc , res_auipc),
+  (est_addi , res_addi)
   
 ))
+ regs.io.rd_data :=result
 
  regs.io.we :=est_lui || est_auipc || est_addi
 
