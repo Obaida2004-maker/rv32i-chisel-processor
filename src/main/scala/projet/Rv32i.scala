@@ -33,17 +33,22 @@ class Rv32i(sim: Boolean = true) extends Module {
  val rs1=inst(19,15)
  val rs2=inst(24,20)
  val rw=inst(11,7)
+ val funct3=inst(14,12)
+ val funct7= inst(31,25)
 
 
  val immU=Cat(inst(31,12),0.U(12.W))
 
  val immI=Cat(Fill(20, inst(31)),inst(31,20))
 
+ 
+
  val est_lui = opcode === "b0110111".U
 
  val est_auipc = opcode=== "b0010111".U
 
- val est_addi = opcode=== "b0010011".U
+ val est_typei = opcode=== "b0010011".U 
+
 
  val regs = Module(new RFFF)
  regs.io.rs1_addr :=rs1
@@ -53,21 +58,48 @@ class Rv32i(sim: Boolean = true) extends Module {
  val rs1_data = regs.io.rs1_data
  val rs2_data = regs.io.rs2_data
 
- val res_lui   = immU
- val res_auipc = pc_reg + immU
- val res_addi  = rs1_data + immI
+ val opA = Mux(est_auipc, pc_reg, rs1_data)
+ val opB = Mux(est_typei, immI, immU)
 
+ val add_sub = opA + opB
 
-// Mux à plusieurs entrées
-val result = MuxCase(0.U, Seq(
-  (est_lui , res_lui),
-  (est_auipc , res_auipc),
-  (est_addi , res_addi)
+  val logic = MuxLookup(funct3, 0.U)(Seq(
+    "b111".U -> (opA & opB), // ANDI
+    "b110".U -> (opA | opB), // ORI
+    "b100".U -> (opA ^ opB)  // XORI
+  ))
+
+    
+  val shamt = opB(4,0)
+  val shift = MuxLookup(funct3, 0.U)(Seq(
+    "b001".U -> (opA << shamt), // SLLI
+    "b101".U -> opA >> shamt //SRLI
+    
+  ))
+
   
-))
+  val slt  = (opA.asSInt < opB.asSInt).asUInt
+  val sltu = (opA < opB)
+
+  val compare = Mux(funct3 === "b010".U, slt, sltu)
+
+   val alu_res = MuxLookup(funct3, add_sub)(Seq(
+    "b000".U -> add_sub,  // ADDI
+    "b111".U -> logic,
+    "b110".U -> logic,
+    "b100".U -> logic,
+    "b001".U -> shift,
+    "b101".U -> shift,
+    "b010".U -> compare,
+    "b011".U -> compare
+  ))
+
+ val result = Mux(est_lui,opB,alu_res)
+
+ 
  regs.io.rd_data :=result
 
- regs.io.we :=est_lui || est_auipc || est_addi
+ regs.io.we :=est_lui || est_auipc || est_typei
 
  io.x31 :=regs.io.x31
 
@@ -104,10 +136,6 @@ if(sim){
 
 
 
-
- 
-
- 
 
 
 
