@@ -19,7 +19,7 @@ class Rv32i(sim: Boolean = true) extends Module {
  io.ibus.be := VecInit(false.B,false.B,false.B,false.B)
  io.ibus.wdata := 0.U
 
- val inst= RegNext(io.ibus.rdata)
+ val inst= (io.ibus.rdata)
  val pc_reg=RegNext(pc)
 
  io.dbus.en := false.B
@@ -48,7 +48,7 @@ class Rv32i(sim: Boolean = true) extends Module {
  val est_auipc = opcode=== "b0010111".U
 
  val est_typei = opcode=== "b0010011".U 
-
+ val est_typer= opcode === "b0110011".U
 
  val regs = Module(new RFFF)
  regs.io.rs1_addr :=rs1
@@ -59,8 +59,9 @@ class Rv32i(sim: Boolean = true) extends Module {
  val rs2_data = regs.io.rs2_data
 
  val opA = Mux(est_auipc, pc_reg, rs1_data)
- val opB = Mux(est_typei, immI, immU)
-
+ val Imm = Mux(est_typei, immI, immU)
+ val opB = Mux(est_typer, rs2_data, Imm)
+ 
  val add_sub = opA + opB
 
   val logic = MuxLookup(funct3, 0.U)(Seq(
@@ -70,10 +71,16 @@ class Rv32i(sim: Boolean = true) extends Module {
   ))
 
     
-val shamt = inst(24,20)
+val shamtI = inst(24,20)
+val shamtR = rs2_data(4,0)
+val shamt  = Mux(est_typer, shamtR, shamtI)
 val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
   "b001".U -> (opA << shamt), // SLLI
-  "b101".U -> (opA >> shamt)  // SRLI
+  "b101".U -> Mux(
+    funct7 === "b0100000".U,
+    (opA.asSInt >> shamt).asUInt, // SRAI
+    (opA >> shamt)                // SRLI
+  )  
 ))
 
   
@@ -93,12 +100,12 @@ val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
     "b011".U -> compare
   ))
 
- val result = Mux(est_lui,opB,alu_res)
+ val result = Mux(est_lui,immU,alu_res)
 
  
  regs.io.rd_data :=result
 
- regs.io.we :=(est_lui || est_auipc || est_typei) && (rw =/= 0.U)
+ regs.io.we :=(est_lui || est_auipc || est_typei || est_typer) && (rw =/= 0.U)
 
  io.x31 :=regs.io.x31
 
