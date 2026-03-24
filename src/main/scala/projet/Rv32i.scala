@@ -70,16 +70,15 @@ class Rv32i(sim: Boolean = true) extends Module {
   ))
 
     
-  val shamt = opB(4,0)
-  val shift = MuxLookup(funct3, 0.U)(Seq(
-    "b001".U -> (opA << shamt), // SLLI
-    "b101".U -> opA >> shamt //SRLI
-    
-  ))
+val shamt = inst(24,20)
+val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
+  "b001".U -> (opA << shamt), // SLLI
+  "b101".U -> (opA >> shamt)  // SRLI
+))
 
   
   val slt  = (opA.asSInt < opB.asSInt).asUInt
-  val sltu = (opA < opB)
+  val sltu = (opA < opB).asUInt
 
   val compare = Mux(funct3 === "b010".U, slt, sltu)
 
@@ -99,7 +98,7 @@ class Rv32i(sim: Boolean = true) extends Module {
  
  regs.io.rd_data :=result
 
- regs.io.we :=est_lui || est_auipc || est_typei
+ regs.io.we :=(est_lui || est_auipc || est_typei) && (rw =/= 0.U)
 
  io.x31 :=regs.io.x31
 
