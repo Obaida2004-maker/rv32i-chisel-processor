@@ -19,6 +19,8 @@ class Rv32i(sim: Boolean = true) extends Module {
  io.ibus.be := VecInit(false.B,false.B,false.B,false.B)
  io.ibus.wdata := 0.U
 
+
+
  val inst= (io.ibus.rdata)
  val pc_reg=RegNext(pc)
 
@@ -50,6 +52,26 @@ class Rv32i(sim: Boolean = true) extends Module {
  val est_typei = opcode=== "b0010011".U 
  val est_typer= opcode === "b0110011".U
 
+ val est_jal = opcode=== "b1101111".U 
+ val est_jalr = opcode=== "b1100111".U 
+
+ val immJ = Cat(
+  inst(20),
+  inst(19,12),
+  inst(11),
+  inst(10,1),
+  0.U(1.W)
+)
+
+val immJ_sext = Cat(Fill(11, inst(31)), immJ)
+
+val opA_pc = Mux(est_jal,pc_reg,pc)
+
+val opB_pc = Mux(est_jal,immJ_sext,4.U)
+
+
+val reg_jal=RegNext(est_jal || est_jalr , false.B)
+
  val regs = Module(new RFFF)
  regs.io.rs1_addr :=rs1
  regs.io.rs2_addr :=rs2
@@ -57,6 +79,8 @@ class Rv32i(sim: Boolean = true) extends Module {
 
  val rs1_data = regs.io.rs1_data
  val rs2_data = regs.io.rs2_data
+
+ val target_jalr = (rs1_data + immI) & (~1.U(32.W))
 
  val opA = Mux(est_auipc, pc_reg, rs1_data)
  val Imm = Mux(est_typei, immI, immU)
@@ -106,7 +130,7 @@ val result = Mux(est_lui,immU,alu_res)
  
  regs.io.rd_data :=result
 
- regs.io.we :=(est_lui || est_auipc || est_typei || est_typer) && (rw =/= 0.U)
+ regs.io.we :=(est_lui || est_auipc || est_typei || est_typer || est_jal || est_jalr) && (rw =/= 0.U)
 
  io.x31 :=regs.io.x31
 
@@ -136,7 +160,8 @@ if(sim){
  
 
  
- pc := pc + 4.U
+ pc :=  Mux(est_jalr, target_jalr,opA_pc+opB_pc)
+          
 
  locally(sim)
 }
