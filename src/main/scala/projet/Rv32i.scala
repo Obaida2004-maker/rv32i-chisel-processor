@@ -89,8 +89,9 @@ val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
 
   val compare = Mux(funct3 === "b010".U, slt, sltu)
 
-   val alu_res = MuxLookup(funct3, add_sub)(Seq(
-    "b000".U -> add_sub,  // ADDI
+   val alu_res = Mux(est_auipc, add_sub,
+  MuxLookup(funct3, add_sub)(Seq(
+    "b000".U -> add_sub,
     "b111".U -> logic,
     "b110".U -> logic,
     "b100".U -> logic,
@@ -99,9 +100,9 @@ val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
     "b010".U -> compare,
     "b011".U -> compare
   ))
+)
 
- val result = Mux(est_lui,immU,alu_res)
-
+val result = Mux(est_lui,immU,alu_res)
  
  regs.io.rd_data :=result
 
