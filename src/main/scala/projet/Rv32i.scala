@@ -183,22 +183,7 @@ val byte_enable = Mux(est_typeS,
 // Correct type: 4-bit byte enable
  io.dbus.be := byte_enable
 
-val store_wdata = MuxLookup(funct3, rs2_data)(Seq(
-  // SB
-  "b000".U -> MuxLookup(result(1,0), rs2_data)(Seq(
-    "b00".U -> rs2_data,
-    "b01".U -> (rs2_data << 8)(31,0),
-    "b10".U -> (rs2_data << 16)(31,0),
-    "b11".U -> (rs2_data << 24)(31,0)
-  )),
-
-  // SH
-  "b001".U -> Mux(result(1), (rs2_data << 16)(31,0), rs2_data),
-
-  // SW
-  "b010".U -> rs2_data
-))
-io.dbus.wdata := Mux(est_typeS, store_wdata, 0.U)
+io.dbus.wdata := rs2_data
 
 regs.io.rd_data :=Mux(est_jal|| est_jalr,pc_reg + 4.U,result) 
 
