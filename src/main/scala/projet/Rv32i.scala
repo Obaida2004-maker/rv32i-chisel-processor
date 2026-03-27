@@ -19,9 +19,10 @@ class Rv32i(sim: Boolean = true) extends Module {
  io.ibus.be := VecInit(false.B,false.B,false.B,false.B)
  io.ibus.wdata := 0.U
 
+val nop = "h00000013".U(32.W)
 
-
- val inst= (io.ibus.rdata)
+ val reg_jal=RegInit(false.B)
+ val inst= Mux(reg_jal,nop,io.ibus.rdata)
  val pc_reg=RegNext(pc)
 
  io.dbus.en := false.B
@@ -46,55 +47,73 @@ class Rv32i(sim: Boolean = true) extends Module {
  
 
  val est_lui = opcode === "b0110111".U
-
  val est_auipc = opcode=== "b0010111".U
-
  val est_typei = opcode=== "b0010011".U 
  val est_typer= opcode === "b0110011".U
-
  val est_jal = opcode=== "b1101111".U 
  val est_jalr = opcode=== "b1100111".U 
+ val est_typeB = opcode ==="b1100011".U
 
- val immJ = Cat(
-  inst(20),
-  inst(19,12),
-  inst(11),
-  inst(10,1),
-  0.U(1.W)
-)
+  // immédiat B corrigé
+  val immB = Cat(
+    inst(31),
+    inst(7),
+    inst(30, 25),
+    inst(11, 8),
+    0.U(1.W)
+  )
+  val immB_sext = Cat(Fill(19, inst(31)), immB)
 
-val immJ_sext = Cat(Fill(11, inst(31)), immJ)
-
-val opA_pc = Mux(est_jal,pc_reg,pc)
-
-val opB_pc = Mux(est_jal,immJ_sext,4.U)
-
-
-val reg_jal=RegNext(est_jal || est_jalr , false.B)
-
- val regs = Module(new RFFF)
+val regs = Module(new RFFF)
  regs.io.rs1_addr :=rs1
  regs.io.rs2_addr :=rs2
  regs.io.rd_addr :=rw
 
- val rs1_data = regs.io.rs1_data
- val rs2_data = regs.io.rs2_data
+val immJ = Cat(
+  inst(31),     // imm[20]
+  inst(19,12),  // imm[19:12]
+  inst(20),     // imm[11]
+  inst(30,21),  // imm[10:1]
+  0.U(1.W)      // imm[0]
+)
 
- val target_jalr = (rs1_data + immI) & (~1.U(32.W))
+val immJ_sext = Cat(Fill(11, inst(31)), immJ)
+
+
+
+val rs1_data = regs.io.rs1_data
+val rs2_data = regs.io.rs2_data
+
+val target_jalr = (rs1_data + immI) & (~1.U(32.W))
+val target_jal = pc_reg + immJ_sext
+val target_b = pc_reg + immB_sext
+
+
+  // comparaison branches
+  val comparaison = MuxLookup(funct3, false.B)(Seq(
+    "b000".U -> (rs1_data === rs2_data),              // beq
+    "b001".U -> (rs1_data =/= rs2_data),              // bne
+    "b100".U -> (rs1_data.asSInt < rs2_data.asSInt),  // blt
+    "b101".U -> (rs1_data.asSInt >= rs2_data.asSInt), // bge
+    "b110".U -> (rs1_data < rs2_data),                // bltu
+    "b111".U -> (rs1_data >= rs2_data)                // bgeu
+  ))
+
+val branch_taken = est_typeB && comparaison
 
  val opA = Mux(est_auipc, pc_reg, rs1_data)
  val Imm = Mux(est_typei, immI, immU)
  val opB = Mux(est_typer, rs2_data, Imm)
- 
+
+
  val add_sub = opA + opB
 
-  val logic = MuxLookup(funct3, 0.U)(Seq(
+ val logic = MuxLookup(funct3, 0.U)(Seq(
     "b111".U -> (opA & opB), // ANDI
     "b110".U -> (opA | opB), // ORI
     "b100".U -> (opA ^ opB)  // XORI
   ))
 
-    
 val shamtI = inst(24,20)
 val shamtR = rs2_data(4,0)
 val shamt  = Mux(est_typer, shamtR, shamtI)
@@ -107,13 +126,13 @@ val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
   )  
 ))
 
-  
   val slt  = (opA.asSInt < opB.asSInt).asUInt
   val sltu = (opA < opB).asUInt
 
   val compare = Mux(funct3 === "b010".U, slt, sltu)
 
-   val alu_res = Mux(est_auipc, add_sub,
+
+  val alu_res = Mux(est_auipc, add_sub,
   MuxLookup(funct3, add_sub)(Seq(
     "b000".U -> add_sub,
     "b111".U -> logic,
@@ -127,21 +146,25 @@ val shift = MuxLookup(funct3, 0.U(32.W))(Seq(
 )
 
 val result = Mux(est_lui,immU,alu_res)
- 
- regs.io.rd_data :=result
 
- regs.io.we :=(est_lui || est_auipc || est_typei || est_typer || est_jal || est_jalr) && (rw =/= 0.U)
+regs.io.rd_data :=Mux(est_jal|| est_jalr,pc_reg + 4.U,result) 
 
- io.x31 :=regs.io.x31
+regs.io.we :=(est_lui || est_auipc || est_typei || est_typer || est_jal || est_jalr) && (rw =/= 0.U)
+
+io.x31 :=regs.io.x31
 
 if(sim){
     io.valid_x31.get :=(regs.io.we && (rw===31.U))
  }
 
- 
- 
+ reg_jal :=(est_jal || est_jalr || branch_taken)
 
- 
+   // prochain PC
+  pc := Mux(est_jalr, target_jalr,
+        Mux(est_jal, target_jal,
+        Mux(branch_taken, target_b,
+            pc + 4.U)))
+
  
 
 //  dontTouch(rs1_data)
@@ -155,13 +178,7 @@ if(sim){
 //  dontTouch(opcode)
  dontTouch(result)
 //  dontTouch(est_auipc)
-
- 
- 
-
- 
- pc :=  Mux(est_jalr, target_jalr,opA_pc+opB_pc)
-          
+ dontTouch(target_jalr)
 
  locally(sim)
 }
