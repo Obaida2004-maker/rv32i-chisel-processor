@@ -14,21 +14,19 @@ class Rv32i(sim: Boolean = true) extends Module {
  
  val pc = RegInit(0.U(32.W))
 
+ val nop = "h0000013".U
+
  io.ibus.en := true.B
  io.ibus.addr := pc
  io.ibus.be := VecInit(false.B,false.B,false.B,false.B)
  io.ibus.wdata := 0.U
 
-val nop = "h00000013".U(32.W)
 
  val reg_jal=RegInit(false.B)
  val inst= Mux(reg_jal,nop,io.ibus.rdata)
  val pc_reg=RegNext(pc)
 
- io.dbus.en := false.B
- io.dbus.addr := 0.U
- io.dbus.be := VecInit(false.B,false.B,false.B,false.B)
- io.dbus.wdata := 0.U
+ 
 
 
 
@@ -44,6 +42,8 @@ val nop = "h00000013".U(32.W)
 
  val immI=Cat(Fill(20, inst(31)),inst(31,20))
 
+
+
  
 
  val est_lui = opcode === "b0110111".U
@@ -53,8 +53,16 @@ val nop = "h00000013".U(32.W)
  val est_jal = opcode=== "b1101111".U 
  val est_jalr = opcode=== "b1100111".U 
  val est_typeB = opcode ==="b1100011".U
+ val est_typeS = opcode==="b0100011".U
 
-  // immédiat B corrigé
+  val immS=Cat(
+  inst(31,25),
+  inst(11,7)
+ )
+
+ val immS_sext = Cat(Fill(20,inst(31)),immS)
+
+  
   val immB = Cat(
     inst(31),
     inst(7),
@@ -70,11 +78,11 @@ val regs = Module(new RFFF)
  regs.io.rd_addr :=rw
 
 val immJ = Cat(
-  inst(31),     // imm[20]
-  inst(19,12),  // imm[19:12]
-  inst(20),     // imm[11]
-  inst(30,21),  // imm[10:1]
-  0.U(1.W)      // imm[0]
+  inst(31),     
+  inst(19,12),  
+  inst(20),     
+  inst(30,21),  
+  0.U(1.W)      
 )
 
 val immJ_sext = Cat(Fill(11, inst(31)), immJ)
@@ -88,6 +96,44 @@ val target_jalr = (rs1_data + immI) & (~1.U(32.W))
 val target_jal = pc_reg + immJ_sext
 val target_b = pc_reg + immB_sext
 
+   val choisir_S = MuxLookup(funct3, 0.U)(Seq(
+    "b000".U -> (immS_sext(7,0)), // SB
+    "b001".U -> (immS_sext(15,0)), // SH
+    "b010".U -> (immS_sext(31,0))  // SW
+  ))
+
+ 
+ io.dbus.en := Mux(est_typeS,true.B,false.B)
+ io.dbus.addr := result
+
+val byte_enable = Mux(est_typeS,
+  MuxLookup(funct3, VecInit(1.U(1.W), 1.U(1.W), 1.U(1.W), 1.U(1.W)))(Seq(
+
+    // SB
+    "b000".U -> MuxLookup(io.dbus.addr(1,0),
+      VecInit(0.U(1.W), 0.U(1.W), 0.U(1.W), 1.U(1.W))
+    )(Seq(
+      "b00".U -> VecInit(0.U, 0.U, 0.U, 1.U),
+      "b01".U -> VecInit(0.U, 0.U, 1.U, 0.U),
+      "b10".U -> VecInit(0.U, 1.U, 0.U, 0.U),
+      "b11".U -> VecInit(1.U, 0.U, 0.U, 0.U)
+    )),
+
+    // SH
+    "b001".U -> MuxLookup(io.dbus.addr(1),
+      VecInit(0.U(1.W), 0.U(1.W), 1.U(1.W), 1.U(1.W))
+    )(Seq(
+      "b0".U -> VecInit(0.U, 0.U, 1.U, 1.U),
+      "b1".U -> VecInit(1.U, 1.U, 0.U, 0.U)
+    ))
+
+  )),
+  VecInit(0.U(1.W), 0.U(1.W), 0.U(1.W), 0.U(1.W))
+)
+
+// Correct type: 4-bit byte enable
+io.dbus.be := byte_enable.asTypeOf(Vec(4, UInt(8.W)))
+ io.dbus.wdata := rs2_data
 
   // comparaison branches
   val comparaison = MuxLookup(funct3, false.B)(Seq(
@@ -99,10 +145,10 @@ val target_b = pc_reg + immB_sext
     "b111".U -> (rs1_data >= rs2_data)                // bgeu
   ))
 
-val branch_taken = est_typeB && comparaison
+ val branch_taken = est_typeB && comparaison
 
  val opA = Mux(est_auipc, pc_reg, rs1_data)
- val Imm = Mux(est_typei, immI, immU)
+ val Imm = Mux(est_typei, immI, Mux(est_typeS,choisir_S,immU))
  val opB = Mux(est_typer, rs2_data, Imm)
 
 
