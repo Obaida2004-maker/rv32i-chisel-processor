@@ -15,8 +15,7 @@ class RFFF extends Module {
  val rs2_data = Output(UInt(32.W))
  })
 
- val regs = Reg(Vec(32,UInt(32.W)))
-
+  val regs = RegInit(VecInit(Seq.fill(32)(0.U(32.W))))
  
  io.rs1_data := Mux(io.rs1_addr === 0.U, 0.U, regs(io.rs1_addr))
  io.rs2_data := Mux(io.rs2_addr === 0.U, 0.U, regs(io.rs2_addr))
