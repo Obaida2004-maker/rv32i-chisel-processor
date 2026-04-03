@@ -20,7 +20,7 @@ class Rv32i(sim: Boolean = true) extends Module {
   io.ibus.wdata := 0.U
 
   val reg_jal = RegInit(false.B)
-  val inst    = Mux(reg_jal, nop, io.ibus.rdata)
+  val inst    = Mux(reg_jal, io.ibus.rdata,nop)
   val pc_reg  = RegNext(pc)
 
   val opcode = inst(6,0)
@@ -230,7 +230,7 @@ class Rv32i(sim: Boolean = true) extends Module {
   wb_result   := ex_result
 
   val we_next=RegNext(wb_we)
-   val wb_next=RegNext(wb_rd)
+  val wb_next=RegNext(wb_rd)
   regs.io.rd_addr := wb_rd
   regs.io.rd_data := wb_data
   regs.io.we      := wb_we
@@ -241,7 +241,7 @@ class Rv32i(sim: Boolean = true) extends Module {
     io.valid_x31.get := we_next && (wb_next === 31.U)
   }
 
-  reg_jal := est_jal || est_jalr || branch_taken
+  reg_jal := ~(est_jal || est_jalr || branch_taken)
 
   pc := Mux(est_jalr, target_jalr,
         Mux(est_jal, target_jal,
