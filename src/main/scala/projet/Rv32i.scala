@@ -19,8 +19,9 @@ class Rv32i(sim: Boolean = true) extends Module {
   io.ibus.be    := VecInit(false.B, false.B, false.B, false.B)
   io.ibus.wdata := 0.U
 
+  // mémoire instruction synchrone : on commence par un nop
   val reg_jal = RegInit(false.B)
-  val inst    = Mux(reg_jal, io.ibus.rdata,nop)
+  val inst    = Mux(reg_jal, io.ibus.rdata, nop)
   val pc_reg  = RegNext(pc)
 
   val opcode = inst(6,0)
@@ -33,10 +34,7 @@ class Rv32i(sim: Boolean = true) extends Module {
   val immU = Cat(inst(31,12), 0.U(12.W))
   val immI = Cat(Fill(20, inst(31)), inst(31,20))
 
-  val immS = Cat(
-    inst(31,25),
-    inst(11,7)
-  )
+  val immS = Cat(inst(31,25), inst(11,7))
   val immS_sext = Cat(Fill(20, inst(31)), immS)
 
   val immB = Cat(
@@ -67,7 +65,6 @@ class Rv32i(sim: Boolean = true) extends Module {
   val est_typeS = opcode === "b0100011".U
   val est_typeL = opcode === "b0000011".U
 
-
   val regs = Module(new RFFF)
   regs.io.rs1_addr := rs1
   regs.io.rs2_addr := rs2
@@ -75,9 +72,7 @@ class Rv32i(sim: Boolean = true) extends Module {
   val rs1_data = regs.io.rs1_data
   val rs2_data = regs.io.rs2_data
 
-
   io.dbus.en := est_typeS || est_typeL
-
 
   val wb_funct3   = RegInit(0.U(3.W))
   val wb_rd       = RegInit(0.U(5.W))
@@ -85,7 +80,6 @@ class Rv32i(sim: Boolean = true) extends Module {
   val wb_isLoad   = RegInit(false.B)
   val wb_addr_low = RegInit(0.U(2.W))
   val wb_result   = RegInit(0.U(32.W))
-
 
   val load_byte = MuxLookup(wb_addr_low, 0.U(8.W))(Seq(
     "b00".U -> io.dbus.rdata(7,0),
@@ -100,11 +94,11 @@ class Rv32i(sim: Boolean = true) extends Module {
   )
 
   val load_data = MuxLookup(wb_funct3, io.dbus.rdata)(Seq(
-    "b000".U -> Cat(Fill(24, load_byte(7)), load_byte),   // lb
-    "b100".U -> Cat(0.U(24.W), load_byte),                // lbu
-    "b001".U -> Cat(Fill(16, load_half(15)), load_half),  // lh
-    "b101".U -> Cat(0.U(16.W), load_half),                // lhu
-    "b010".U -> io.dbus.rdata                             // lw
+    "b000".U -> Cat(Fill(24, load_byte(7)), load_byte),
+    "b100".U -> Cat(0.U(24.W), load_byte),
+    "b001".U -> Cat(Fill(16, load_half(15)), load_half),
+    "b101".U -> Cat(0.U(16.W), load_half),
+    "b010".U -> io.dbus.rdata
   ))
 
   val wb_data = Mux(wb_isLoad, load_data, wb_result)
@@ -115,31 +109,31 @@ class Rv32i(sim: Boolean = true) extends Module {
   val rs1_val = Mux(fwd_rs1, wb_data, rs1_data)
   val rs2_val = Mux(fwd_rs2, wb_data, rs2_data)
 
-
-  val target_jalr = (rs1_val + immI) & (~1.U)
+  val target_jalr = (rs1_val + immI) & (~1.U(32.W))
   val target_jal  = pc_reg + immJ_sext
   val target_b    = pc_reg + immB_sext
 
   val comparaison = MuxLookup(funct3, false.B)(Seq(
-    "b000".U -> (rs1_val === rs2_val),              // beq
-    "b001".U -> (rs1_val =/= rs2_val),              // bne
-    "b100".U -> (rs1_val.asSInt < rs2_val.asSInt),  // blt
-    "b101".U -> (rs1_val.asSInt >= rs2_val.asSInt), // bge
-    "b110".U -> (rs1_val < rs2_val),                // bltu
-    "b111".U -> (rs1_val >= rs2_val)                // bgeu
+    "b000".U -> (rs1_val === rs2_val),
+    "b001".U -> (rs1_val =/= rs2_val),
+    "b100".U -> (rs1_val.asSInt < rs2_val.asSInt),
+    "b101".U -> (rs1_val.asSInt >= rs2_val.asSInt),
+    "b110".U -> (rs1_val < rs2_val),
+    "b111".U -> (rs1_val >= rs2_val)
   ))
 
   val branch_taken = est_typeB && comparaison
-
 
   val opA = Mux(est_auipc, pc_reg, rs1_val)
   val Imm = Mux(est_typei || est_typeL || est_jalr, immI,
             Mux(est_typeS, immS_sext, immU))
   val opB = Mux(est_typer, rs2_val, Imm)
 
-  val add_sub = Mux(est_typer && (funct3 === "b000".U) && (funct7 === "b0100000".U),
-                    opA - opB,
-                    opA + opB)
+  val add_sub = Mux(
+    est_typer && (funct3 === "b000".U) && (funct7 === "b0100000".U),
+    opA - opB,
+    opA + opB
+  )
 
   val logic = MuxLookup(funct3, 0.U(32.W))(Seq(
     "b111".U -> (opA & opB),
@@ -160,8 +154,8 @@ class Rv32i(sim: Boolean = true) extends Module {
     )
   ))
 
-  val slt    = (opA.asSInt < opB.asSInt).asUInt
-  val sltu   = (opA < opB).asUInt
+  val slt     = (opA.asSInt < opB.asSInt).asUInt
+  val sltu    = (opA < opB).asUInt
   val compare = Mux(funct3 === "b010".U, slt, sltu)
 
   val alu_res = Mux(est_auipc || est_typeS || est_typeL, add_sub,
@@ -183,44 +177,38 @@ class Rv32i(sim: Boolean = true) extends Module {
   io.dbus.addr := alu_res
 
   val byte_enable = MuxLookup(funct3, VecInit(false.B, false.B, false.B, false.B))(Seq(
-    // sb
     "b000".U -> MuxLookup(alu_res(1,0), VecInit(false.B, false.B, false.B, false.B))(Seq(
       "b00".U -> VecInit(true.B,  false.B, false.B, false.B),
       "b01".U -> VecInit(false.B, true.B,  false.B, false.B),
       "b10".U -> VecInit(false.B, false.B, true.B,  false.B),
       "b11".U -> VecInit(false.B, false.B, false.B, true.B)
     )),
-    // sh
     "b001".U -> Mux(alu_res(1),
       VecInit(false.B, false.B, true.B,  true.B),
       VecInit(true.B,  true.B,  false.B, false.B)
     ),
-    // sw
     "b010".U -> VecInit(true.B, true.B, true.B, true.B)
   ))
 
   io.dbus.be := Mux(est_typeS, byte_enable,
-                VecInit(false.B, false.B, false.B, false.B))
+    VecInit(false.B, false.B, false.B, false.B)
+  )
 
   val store_data = MuxLookup(funct3, rs2_val)(Seq(
-    // sb
     "b000".U -> MuxLookup(alu_res(1,0), 0.U(32.W))(Seq(
       "b00".U -> Cat(0.U(24.W), rs2_val(7,0)),
       "b01".U -> Cat(0.U(16.W), rs2_val(7,0), 0.U(8.W)),
       "b10".U -> Cat(0.U(8.W),  rs2_val(7,0), 0.U(16.W)),
       "b11".U -> Cat(rs2_val(7,0), 0.U(24.W))
     )),
-    // sh
     "b001".U -> Mux(alu_res(1),
       Cat(rs2_val(15,0), 0.U(16.W)),
       Cat(0.U(16.W), rs2_val(15,0))
     ),
-    // sw
     "b010".U -> rs2_val
   ))
 
   io.dbus.wdata := store_data
-
 
   wb_funct3   := funct3
   wb_rd       := rw
@@ -229,13 +217,14 @@ class Rv32i(sim: Boolean = true) extends Module {
   wb_addr_low := alu_res(1,0)
   wb_result   := ex_result
 
-  val we_next=RegNext(wb_we)
-  val wb_next=RegNext(wb_rd)
   regs.io.rd_addr := wb_rd
   regs.io.rd_data := wb_data
   regs.io.we      := wb_we
 
   io.x31 := regs.io.x31
+
+  val we_next = RegNext(wb_we, false.B)
+  val wb_next = RegNext(wb_rd, 0.U(5.W))
 
   if (sim) {
     io.valid_x31.get := we_next && (wb_next === 31.U)
@@ -243,10 +232,13 @@ class Rv32i(sim: Boolean = true) extends Module {
 
   reg_jal := ~(est_jal || est_jalr || branch_taken)
 
-  pc := Mux(est_jalr, target_jalr,
+  val fin_prog = inst === 0.U(32.W)
+
+  pc := Mux(fin_prog, 0.U,
+        Mux(est_jalr, target_jalr,
         Mux(est_jal, target_jal,
         Mux(branch_taken, target_b,
-            pc + 4.U)))
+            pc + 4.U))))
 
   dontTouch(inst)
   dontTouch(result)
