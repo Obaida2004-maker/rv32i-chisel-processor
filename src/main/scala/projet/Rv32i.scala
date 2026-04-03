@@ -221,6 +221,7 @@ class Rv32i(sim: Boolean = true) extends Module {
 
   io.dbus.wdata := store_data
 
+
   wb_funct3   := funct3
   wb_rd       := rw
   wb_we       := (est_lui || est_auipc || est_typei || est_typer || est_jal || est_jalr || est_typeL) && (rw =/= 0.U)
@@ -228,7 +229,8 @@ class Rv32i(sim: Boolean = true) extends Module {
   wb_addr_low := alu_res(1,0)
   wb_result   := ex_result
 
-
+  val we_next=RegNext(wb_we)
+   val wb_next=RegNext(wb_rd)
   regs.io.rd_addr := wb_rd
   regs.io.rd_data := wb_data
   regs.io.we      := wb_we
@@ -236,7 +238,7 @@ class Rv32i(sim: Boolean = true) extends Module {
   io.x31 := regs.io.x31
 
   if (sim) {
-    io.valid_x31.get := wb_we && (wb_rd === 31.U)
+    io.valid_x31.get := we_next && (wb_next === 31.U)
   }
 
   reg_jal := est_jal || est_jalr || branch_taken
