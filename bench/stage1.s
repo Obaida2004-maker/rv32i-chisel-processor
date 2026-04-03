@@ -1,7 +1,7 @@
 	.text
 _start :
         auipc   x2,0x8
-        addi    x2,x2,0
+        addi    x2,x0,0
         jal     x0,0x1514
         jalr    x0,0(x1)
         addi    x15,x10,0
